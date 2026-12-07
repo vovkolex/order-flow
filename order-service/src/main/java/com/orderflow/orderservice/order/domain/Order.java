@@ -49,6 +49,9 @@ public class Order {
     }
 
     public void complete() {
+        if (status == OrderStatus.COMPLETED) {
+            return;
+        }
         this.status = OrderStatus.COMPLETED;
         this.updatedAt = Instant.now();
     }
