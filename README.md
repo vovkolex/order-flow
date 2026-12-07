@@ -9,24 +9,32 @@ business side effect without sending email or other external messages.
 
 ## Run locally
 
-From the repository root, start both PostgreSQL instances, Kafka, and topic
-initialization.
+From the repository root, build and start both application containers, both
+PostgreSQL instances, and Kafka.
 
 ```sh
-docker compose up -d --wait postgres notification-postgres kafka
-docker compose up -d kafka-init
-docker compose wait kafka-init
+docker compose up --build -d
 docker compose ps -a
-docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --describe
 ```
 
-With Temurin 21 selected, start each application from the repository root in a
-separate terminal.
+Both application images build with their Maven Wrappers on Temurin 21 and run
+as non-root users. Compose waits for each application's database and Kafka to
+be healthy and for topic initialization to succeed before starting it.
+
+Run the end-to-end smoke test from the repository root with Bash, Docker
+Compose, `curl`, `jq`, and `uuidgen` available.
 
 ```sh
-(cd order-service && ./mvnw spring-boot:run)
-(cd notification-service && ./mvnw spring-boot:run)
+./scripts/e2e-test.sh
 ```
+
+The script waits for both Actuator health endpoints, creates a uniquely
+identified order through the HTTP API, checks its database row, and waits for
+outbox publication and exactly one matching notification in the independent
+database. It prints PASS or FAIL and exits non-zero on failure. Each wait uses
+a 60-second default timeout that can be changed through `E2E_TIMEOUT_SECONDS`.
+The generated order, outbox event, and notification remain available for
+inspection. Each run uses a new customer UUID.
 
 Order Service listens on port 8080 and owns the `orderflow` database on host
 port 5433. Notification Service listens on port 8081 and owns the `notifications`
@@ -113,26 +121,39 @@ Notification Service accepts `NOTIFICATION_DB_URL`, `NOTIFICATION_DB_USER`,
 `NOTIFICATION_DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, and
 `NOTIFICATION_KAFKA_GROUP` for environment-specific settings.
 
+## Run applications from source
+
+Start the infrastructure from the repository root, then run each application
+in a separate terminal with Temurin 21. Stop the Compose application containers
+first if they are running.
+
+```sh
+docker compose stop order-service notification-service
+docker compose up -d --wait postgres notification-postgres kafka
+docker compose up -d kafka-init
+docker compose wait kafka-init
+(cd order-service && ./mvnw spring-boot:run)
+(cd notification-service && ./mvnw spring-boot:run)
+```
+
 ## Tests
 
-With PostgreSQL running, execute from `order-service`.
+Keep the supporting databases and Kafka running. Stop both application
+containers and any applications started from source before running the Maven
+suites, so a separate publisher or listener cannot interfere with test data.
+From the repository root with Temurin 21 selected:
 
 ```sh
-./mvnw clean test
-VERIFY_KAFKA_DELIVERY=true ./mvnw clean test
+docker compose stop order-service notification-service
+(cd order-service && VERIFY_KAFKA_DELIVERY=true ./mvnw clean test)
+(cd notification-service && ./mvnw clean test)
 ```
 
-The second command also requires the Compose broker and initialized topics.
-Automatic outbox polling is disabled for both runs. The opt-in broker test
-publishes an actual event and verifies the key and JSON from a Kafka consumer.
+The Order Service suite can also run without the Kafka test by omitting
+`VERIFY_KAFKA_DELIVERY`. Automatic outbox polling is disabled in tests. The
+opt-in broker test publishes an actual event and verifies the key and JSON
+from a Kafka consumer.
 The integration tests do not cover scheduled batch selection or batch limits.
-
-With the notification database and Kafka healthy, run this from
-`notification-service`.
-
-```sh
-./mvnw clean test
-```
 
 Notification tests create an isolated Kafka topic pair and consumer group for
 each suite run, use PostgreSQL to verify persisted state, and check committed
