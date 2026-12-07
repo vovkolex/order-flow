@@ -17,6 +17,22 @@ services:
       timeout: 5s
       retries: 5
 
+  notification-postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: notification
+      POSTGRES_PASSWORD: notification_dev
+      POSTGRES_DB: notifications
+    volumes:
+      - notification_postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5434:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "notification", "-d", "notifications"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   kafka:
     image: apache/kafka:4.2.2
     ports:
@@ -58,4 +74,5 @@ services:
 
 volumes:
   postgres_data:
+  notification_postgres_data:
   kafka_data:
