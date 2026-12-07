@@ -46,6 +46,9 @@ class OrderControllerIntegrationTest {
 
     @AfterEach
     void cleanUpOrdersForThisTestCustomer() {
+        jdbcTemplate.update("""
+                DELETE FROM outbox_events WHERE aggregate_id IN (SELECT id FROM orders WHERE customer_id = ?)
+                """, customerId);
         jdbcTemplate.update("DELETE FROM orders WHERE customer_id = ?", customerId);
     }
 
