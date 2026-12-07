@@ -1,11 +1,13 @@
 # OrderFlow
 
-The Java 21 order service exposes a REST API backed by PostgreSQL 17. Creating an
-order commits both the order and an `OrderCreated` outbox row in one transaction.
-A scheduled publisher later sends the stored JSON to Kafka, keyed by order ID.
-The independent Java 21 Notification Service consumes those events and persists
-a notification for each distinct event. The notification row demonstrates a
-business side effect without sending email or other external messages.
+OrderFlow has two Java 21 services, each with its own PostgreSQL database.
+Order Service creates orders over HTTP and commits an `OrderCreated` outbox row
+in the same transaction. A scheduled publisher sends the stored JSON to Kafka.
+Notification Service consumes it and uses the event ID to persist one
+demonstration notification per event.
+
+See the [architecture guide](docs/architecture.md) for system and sequence
+diagrams, transaction boundaries, failure behavior, and scaling trade-offs.
 
 ## Run locally
 
@@ -107,15 +109,17 @@ listener explicitly decodes and validates the JSON contract. PostgreSQL's unique
 deliveries harmless, even under concurrent inserts. The notification row
 records both the business side effect and the deduplication key.
 
-The listener commits the Kafka offset after the database transaction commits.
+For successful processing, the listener commits the source offset after the
+notification database transaction commits.
 Delivery is at least once. A crash between those commits can replay the
 event, and the same `event_id` prevents another notification row.
 
 Retryable failures get two retries, one second apart. Invalid payloads go
 directly to `orders.created.v1.DLT`. Exhausted retries go to the same topic.
-The DLT record retains the original key and value. The source offset is only
-committed after Kafka acknowledges DLT publication. A DLT outage keeps the
-source record pending and can delay subsequent records on its partition.
+The DLT record retains the original key and value. During DLT recovery, the
+error handler commits the source offset only after Kafka acknowledges DLT
+publication. A DLT outage keeps the source record pending and can delay
+subsequent records on its partition.
 
 Notification Service accepts `NOTIFICATION_DB_URL`, `NOTIFICATION_DB_USER`,
 `NOTIFICATION_DB_PASSWORD`, `KAFKA_BOOTSTRAP_SERVERS`, and
